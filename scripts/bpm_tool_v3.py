@@ -532,10 +532,14 @@ class BPMWizard:
         """Run the full 4-stage calibration wizard."""
         while True:
             self.patterns = {str(i): {} for i in range(5)}
+            self.samples = []
 
             self._stage1_bounds()
             self._stage2_threshold()
-            config = self._stage3_crucible()
+            config = self._stage3_run()
+            if config is None:
+                # aborted — restart from Stage 1
+                continue
             config = self._stage4_audit(config)
 
             # Offer final save or restart
@@ -786,126 +790,57 @@ class BPMWizard:
                 return "abort"
             time.sleep(0.05)
 
-    def _stage3_crucible(self):
+    def _stage3_run(self):
         """
-        Auto-Training Crucible: OCR and magic_pixels must reach 100% agreement
-        over a rolling window of CRUCIBLE_WINDOW frames before advancing.
+        New Stage 3: setup -> (burst -> report)* -> build config.
+        Returns a config dict for Stage 4 or None if aborted.
         """
-        time.sleep(0.3)
-        agreement_ring = deque(maxlen=CRUCIBLE_WINDOW)
-        total_trained = 0
-
+        self._stage3_setup()
+        burst_num = 0
+        burst_start_wall = time.time()
         while True:
-            cls()
-            agree_count = sum(agreement_ring)
-            ring_len = len(agreement_ring)
-            pct = int(agree_count / ring_len * 100) if ring_len else 0
+            burst_num += 1
+            self._stage3_burst(self.burst_duration_s)
+            elapsed = int(time.time() - burst_start_wall)
+            choice = self._stage3_report(burst_num, elapsed)
 
-            print("=" * 60)
-            print("  STAGE 3: THE CRUCIBLE  (100% Agreement Gate)")
-            print("=" * 60)
-            print(f"\n  Rolling window: {agree_count}/{ring_len}  ({pct}%)")
-            print(f"  Patterns trained: {total_trained}")
-            print(f"\n  Sweep the tempo fader slowly...")
-            print(f"  [TAB] Force-advance (skip gate)  |  Auto-advances at 100%\n")
+            if choice == "abort":
+                return None
 
-            # --- single frame capture ---
-            f_bin = self.capture_bin()
-            spans = isolate_digits(f_bin, num_digits=5)
+            if choice == "finish":
+                passed, missing = self._gates_pass(self._last_agreement)
+                if passed:
+                    break
+                # print warnings, require confirmation
+                print()
+                print("  WARNING: Not all completion gates are met:")
+                for m in missing[:10]:
+                    print(f"    - {m}")
+                if len(missing) > 10:
+                    print(f"    ... and {len(missing) - 10} more")
+                print("  Press ENTER again within 3s to force-finish, any other key to continue training.")
+                deadline = time.time() + 3.0
+                forced = False
+                while time.time() < deadline:
+                    if key_pressed(0x0D):
+                        forced = True
+                        time.sleep(0.3)
+                        break
+                    if key_pressed(0x20) or key_pressed(0x09):
+                        time.sleep(0.3)
+                        break
+                    time.sleep(0.05)
+                if forced:
+                    break
+                # else: fall through to another burst
 
-            # --- OCR reads the frame ---
-            ocr_raw = ocr_frame(f_bin)
+            # choice == "next": continue the burst loop
 
-            # Use dot position to split integer/decimal parts properly
-            # Expected format: up to 3 integer digits + "." + 2 decimal digits
-            ocr_valid = False
-            ocr_clean = ""
-            if "." in ocr_raw:
-                parts = ocr_raw.split(".")
-                if len(parts) == 2:
-                    int_part = parts[0].strip()
-                    dec_part = parts[1].strip()
-                    # pad integer to 3 chars (leading spaces), decimal to 2 chars
-                    int_part = int_part.rjust(3)[:3]
-                    dec_part = (dec_part + "0")[:2]
-                    ocr_clean = int_part + dec_part
-                    ocr_valid = len(ocr_clean) == 5 and all(
-                        c in " 0123456789" for c in ocr_clean
-                    )
-            elif ocr_raw.strip().isdigit():
-                # no dot found — treat all digits as integer part
-                digits_only = ocr_raw.strip()
-                if 3 <= len(digits_only) <= 5:
-                    ocr_clean = digits_only.rjust(5)[:5]
-                    ocr_valid = all(c in " 0123456789" for c in ocr_clean)
-
-            if ocr_valid:
-                # --- engine evaluates same frame ---
-                grids = []
-                for i, (xs, xe) in enumerate(spans):
-                    grids.append(slice_digit(f_bin, xs, xe))
-
-                # build current config to test engine
-                current_magic = {}
-                for pos in range(5):
-                    current_magic[str(pos)] = build_magic_pixels(
-                        self.patterns[str(pos)]
-                    )
-
-                engine_digits = []
-                for i, grid in enumerate(grids):
-                    if current_magic[str(i)]:
-                        char, _ = match_digit(grid, current_magic[str(i)])
-                    else:
-                        char = "?"
-                    engine_digits.append(char)
-
-                engine_str = "".join(engine_digits)
-                ocr_str = ocr_clean
-                frame_agrees = engine_str == ocr_str
-
-                print(f"  OCR:    [{ocr_str}]")
-                print(f"  Engine: [{engine_str}]")
-                print(f"  Match:  {'YES' if frame_agrees else 'NO — training...'}")
-
-                if not frame_agrees:
-                    # train: add each digit grid under the OCR label
-                    for i in range(5):
-                        char = ocr_str[i]
-                        grid_01 = (grids[i] // 255).astype(np.uint8)
-                        if char not in self.patterns[str(i)]:
-                            self.patterns[str(i)][char] = []
-                        self.patterns[str(i)][char].append(grid_01.tolist())
-                        total_trained += 1
-
-                agreement_ring.append(1 if frame_agrees else 0)
-            else:
-                print(f"  OCR returned invalid: '{ocr_raw}' — skipping frame")
-
-            # --- check exit conditions (after appending current result) ---
-            current_len = len(agreement_ring)
-            current_agree = sum(agreement_ring)
-            if current_len >= CRUCIBLE_WINDOW and current_agree == CRUCIBLE_WINDOW:
-                print(f"\n  *** 100% AGREEMENT ACHIEVED — Gate passed! ***")
-                time.sleep(1.0)
-                break
-
-            if key_pressed(0x09):  # TAB: force advance
-                print("\n  [!] Force-advancing past crucible.")
-                time.sleep(0.4)
-                break
-
-            time.sleep(0.08)
-
-        # build final config from trained patterns
-        magic_pixels = {}
-        for pos in range(5):
-            magic_pixels[str(pos)] = build_magic_pixels(self.patterns[str(pos)])
-
+        # Build final config from the last computed magic_pixels
         return {
             "bounds": self.bounds,
             "threshold": self.threshold,
-            "magic_pixels": magic_pixels,
+            "magic_pixels": self._last_magic_pixels,
         }
 
     # --- Stage 4 -----------------------------------------------------------
