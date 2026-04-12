@@ -78,3 +78,39 @@ class TestBucketOf:
         assert b.bucket_of(67.0, min_bpm=60, bucket_size=5) == 1
         assert b.bucket_of(65.0, min_bpm=60, bucket_size=5) == 1
         assert b.bucket_of(64.99, min_bpm=60, bucket_size=5) == 0
+
+
+class TestExpectedDigitsForRange:
+    def test_wide_range(self):
+        # 60.00 to 200.00: hundreds is " ", "1", "2"; others are 0-9
+        exp = b.expected_digits_for_range(60.0, 200.0)
+        assert exp[0] == {" ", "1", "2"}
+        assert exp[1] == set("0123456789")
+        assert exp[2] == set("0123456789")
+        assert exp[3] == set("0123456789")
+        assert exp[4] == set("0123456789")
+
+    def test_narrow_same_hundreds(self):
+        # 120.00 to 150.00: hundreds always "1"; tens is {2,3,4,5}; others 0-9
+        exp = b.expected_digits_for_range(120.0, 150.0)
+        assert exp[0] == {"1"}
+        assert exp[1] == {"2", "3", "4", "5"}
+        assert exp[2] == set("0123456789")
+        assert exp[3] == set("0123456789")
+        assert exp[4] == set("0123456789")
+
+    def test_sub_hundred_only(self):
+        # 60.00 to 99.99: hundreds always " "; tens {6,7,8,9}; ones 0-9
+        exp = b.expected_digits_for_range(60.0, 99.99)
+        assert exp[0] == {" "}
+        assert exp[1] == {"6", "7", "8", "9"}
+        assert exp[2] == set("0123456789")
+
+    def test_single_integer_value_still_covers_decimals(self):
+        # 120.00 to 120.99: only "1", "2", "0" above decimal; 0-9 below
+        exp = b.expected_digits_for_range(120.0, 120.99)
+        assert exp[0] == {"1"}
+        assert exp[1] == {"2"}
+        assert exp[2] == {"0"}
+        assert exp[3] == set("0123456789")
+        assert exp[4] == set("0123456789")

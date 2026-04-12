@@ -223,6 +223,38 @@ def bucket_of(bpm, min_bpm, bucket_size):
     return max(0, idx)
 
 
+def expected_digits_for_range(min_bpm, max_bpm):
+    """
+    Compute the set of characters reachable at each of the 5 digit positions
+    over the inclusive BPM range [min_bpm, max_bpm].
+
+    Positions: 0=hundreds, 1=tens, 2=ones, 3=tenths, 4=hundredths.
+    Integer values under 100 render the hundreds position as " " (space).
+
+    Iterates 0.01 BPM steps over the range — acceptable since the range is
+    at most a few hundred BPM (tens of thousands of iterations, one-time work).
+    """
+    expected = {i: set() for i in range(5)}
+    # iterate in hundredths to cover every possible rendered value
+    start = int(round(min_bpm * 100))
+    stop = int(round(max_bpm * 100))
+    for cents in range(start, stop + 1):
+        bpm_int = cents // 100
+        hundredths = cents % 100
+        hundreds = bpm_int // 100
+        tens = (bpm_int // 10) % 10
+        ones = bpm_int % 10
+        tenths = hundredths // 10
+        hundred_d = hundredths % 10
+
+        expected[0].add(str(hundreds) if hundreds > 0 else " ")
+        expected[1].add(str(tens))
+        expected[2].add(str(ones))
+        expected[3].add(str(tenths))
+        expected[4].add(str(hundred_d))
+    return expected
+
+
 def cls():
     os.system("cls" if os.name == "nt" else "clear")
 
