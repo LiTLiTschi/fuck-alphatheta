@@ -55,3 +55,26 @@ class TestFrameHash:
     def test_returns_int(self):
         f = np.zeros((10, 10), dtype=np.uint8)
         assert isinstance(b.frame_hash(f), int)
+
+
+class TestBucketOf:
+    def test_first_bucket(self):
+        assert b.bucket_of(60.0, min_bpm=60, bucket_size=10) == 0
+
+    def test_second_bucket(self):
+        assert b.bucket_of(70.0, min_bpm=60, bucket_size=10) == 1
+
+    def test_within_bucket(self):
+        assert b.bucket_of(65.5, min_bpm=60, bucket_size=10) == 0
+
+    def test_boundary_maps_up(self):
+        # 70.0 is the start of bucket 1, not end of 0
+        assert b.bucket_of(70.0, min_bpm=60, bucket_size=10) == 1
+
+    def test_below_min_clamps_to_zero(self):
+        assert b.bucket_of(55.0, min_bpm=60, bucket_size=10) == 0
+
+    def test_odd_bucket_size(self):
+        assert b.bucket_of(67.0, min_bpm=60, bucket_size=5) == 1
+        assert b.bucket_of(65.0, min_bpm=60, bucket_size=5) == 1
+        assert b.bucket_of(64.99, min_bpm=60, bucket_size=5) == 0

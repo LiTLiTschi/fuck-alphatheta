@@ -217,6 +217,12 @@ def parse_ocr_bpm(ocr_raw):
     return int_part + dec_part
 
 
+def bucket_of(bpm, min_bpm, bucket_size):
+    """Return the bucket index for a BPM value. Clamps at 0 on the low side."""
+    idx = int((bpm - min_bpm) // bucket_size)
+    return max(0, idx)
+
+
 def cls():
     os.system("cls" if os.name == "nt" else "clear")
 
