@@ -272,6 +272,98 @@ def colorize(text, ratio):
     return f"{color}{text}{ANSI_RESET}"
 
 
+UNREACHABLE = "\u00b7"  # ·
+
+
+def render_coverage_report(
+    samples, expected, min_bpm, max_bpm, bucket_size, target, agreement,
+    elapsed_s, burst_num,
+):
+    """
+    Build the between-burst coverage report as a single string.
+    Does NOT call print() or read stdin — callers handle I/O.
+    """
+    lines = []
+    lines.append("=" * 60)
+    lines.append(
+        f"  CRUCIBLE  —  Burst {burst_num} complete "
+        f"({elapsed_s}s elapsed, {len(samples)} samples)"
+    )
+    lines.append("=" * 60)
+    lines.append("")
+
+    # --- BPM Range Coverage ---
+    num_buckets = max(1, int(np.ceil((max_bpm - min_bpm) / bucket_size)))
+    bucket_counts = [0] * num_buckets
+    for s in samples:
+        idx = s["bucket"]
+        if 0 <= idx < num_buckets:
+            bucket_counts[idx] += 1
+
+    lines.append(f"BPM Range Coverage  (target {target}/bucket):")
+    fully_covered = 0
+    for i, count in enumerate(bucket_counts):
+        lo = min_bpm + i * bucket_size
+        hi = lo + bucket_size - 0.01
+        ratio = count / target if target > 0 else 0.0
+        fill = min(20, int(round(ratio * 20)))
+        bar = "#" * fill + "." * (20 - fill)
+        pct = int(round(min(ratio, 1.0) * 100))
+        label = f"  {int(lo):3d}-{int(hi):3d}  [{bar}] {pct:3d}%  ({count}/{target})"
+        lines.append(colorize(label, ratio))
+        if ratio >= 1.0:
+            fully_covered += 1
+    lines.append(f"  Ranges fully covered: {fully_covered}/{num_buckets}")
+    lines.append("")
+
+    # --- Digit Coverage Grid ---
+    # count samples per (position, digit)
+    per_cell = {(p, d): 0 for p in range(5) for d in "0123456789 "}
+    for s in samples:
+        label = s["label"]
+        for p in range(5):
+            ch = label[p]
+            per_cell[(p, ch)] = per_cell.get((p, ch), 0) + 1
+
+    lines.append("Digit Coverage Grid  (samples per cell; " + UNREACHABLE + " = unreachable):")
+    # Columns: leading " " (for sub-100 BPM) + digits 0-9.
+    col_chars = [" "] + list("0123456789")
+    header = "       " + "".join(
+        f"{'_' if c == ' ' else c:>5}" for c in col_chars
+    )
+    lines.append(header)
+
+    expected_covered = 0
+    expected_total = 0
+    for p in range(5):
+        row_cells = []
+        for d in col_chars:
+            if d in expected[p]:
+                expected_total += 1
+                count = per_cell.get((p, d), 0)
+                if count >= target:
+                    expected_covered += 1
+                ratio = count / target if target > 0 else 0.0
+                cell = f"{count:>5d}"
+                row_cells.append(colorize(cell, ratio))
+            else:
+                row_cells.append(f"{UNREACHABLE:>5}")
+        lines.append(f"  P{p}:  " + "".join(row_cells))
+
+    lines.append(f"  Expected cells covered: {expected_covered}/{expected_total}")
+    lines.append("")
+
+    # --- Agreement ---
+    agreement_pct = int(round(agreement * 100))
+    lines.append(
+        f"Engine vs OCR agreement on stored samples: "
+        + colorize(f"{agreement_pct}%", agreement / 0.99)
+    )
+    lines.append("")
+    lines.append("[SPACE] Next burst   [ENTER] Finish   [TAB] Abort")
+    return "\n".join(lines)
+
+
 def cls():
     os.system("cls" if os.name == "nt" else "clear")
 

@@ -139,3 +139,79 @@ class TestColorize:
     def test_red_zero(self):
         out = b.colorize("x", 0.0)
         assert "\x1b[31m" in out
+
+
+class TestRenderCoverageReport:
+    def _make_sample(self, label, bucket, grids=None):
+        if grids is None:
+            grids = [np.zeros((30, 20), dtype=np.uint8) for _ in range(5)]
+        return {"label": label, "bucket": bucket, "bpm": 0.0, "grids": grids}
+
+    def test_report_contains_header_and_sections(self):
+        samples = [self._make_sample("12045", 6)]
+        expected = b.expected_digits_for_range(60.0, 200.0)
+        out = b.render_coverage_report(
+            samples=samples,
+            expected=expected,
+            min_bpm=60.0,
+            max_bpm=200.0,
+            bucket_size=10,
+            target=5,
+            agreement=0.87,
+            elapsed_s=42,
+            burst_num=2,
+        )
+        # Header
+        assert "CRUCIBLE" in out
+        assert "Burst 2" in out
+        assert "42s" in out or "42 s" in out
+        assert "1 samples" in out or "1 sample" in out
+        # Sections
+        assert "BPM Range Coverage" in out
+        assert "Digit Coverage Grid" in out
+        assert "87%" in out
+        # Key prompts
+        assert "SPACE" in out
+        assert "ENTER" in out
+        assert "TAB" in out
+
+    def test_bpm_buckets_labeled(self):
+        samples = []
+        expected = b.expected_digits_for_range(60.0, 200.0)
+        out = b.render_coverage_report(
+            samples=samples, expected=expected,
+            min_bpm=60.0, max_bpm=200.0,
+            bucket_size=10, target=5,
+            agreement=0.0, elapsed_s=0, burst_num=1,
+        )
+        # First and last buckets should be labeled
+        assert "60-" in out
+        assert "190-" in out or "200" in out  # last bucket start
+
+    def test_digit_grid_has_five_positions(self):
+        samples = []
+        expected = b.expected_digits_for_range(60.0, 200.0)
+        out = b.render_coverage_report(
+            samples=samples, expected=expected,
+            min_bpm=60.0, max_bpm=200.0,
+            bucket_size=10, target=5,
+            agreement=0.0, elapsed_s=0, burst_num=1,
+        )
+        assert "P0" in out
+        assert "P1" in out
+        assert "P2" in out
+        assert "P3" in out
+        assert "P4" in out
+
+    def test_unreachable_cells_shown_as_dot(self):
+        samples = []
+        # Very narrow range: position 0 should only reach "1"
+        expected = b.expected_digits_for_range(120.0, 150.0)
+        out = b.render_coverage_report(
+            samples=samples, expected=expected,
+            min_bpm=120.0, max_bpm=150.0,
+            bucket_size=10, target=5,
+            agreement=0.0, elapsed_s=0, burst_num=1,
+        )
+        # The unreachable marker character should appear somewhere
+        assert "\u00b7" in out
