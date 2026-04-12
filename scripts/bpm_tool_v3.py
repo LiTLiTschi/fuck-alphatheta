@@ -611,6 +611,49 @@ class BPMWizard:
 
     # --- Stage 3 -----------------------------------------------------------
 
+    def _stage3_setup(self):
+        """Prompt the user for the BPM range and burst params. Resets samples."""
+        print()
+        print("=" * 60)
+        print("  STAGE 3: CRUCIBLE — setup")
+        print("=" * 60)
+        print("Configure your training range. Press ENTER for defaults.\n")
+
+        def prompt(msg, default, cast):
+            raw = input(f"  {msg} [{default}]: ").strip()
+            if not raw:
+                return default
+            try:
+                return cast(raw)
+            except ValueError:
+                print(f"  (invalid, using default {default})")
+                return default
+
+        min_bpm = prompt("Min BPM", 60.0, float)
+        max_bpm = prompt("Max BPM", 200.0, float)
+        if max_bpm <= min_bpm:
+            print("  (max <= min, resetting to 60-200)")
+            min_bpm, max_bpm = 60.0, 200.0
+        bucket_size = prompt("Bucket size (BPM)", 10, int)
+        if bucket_size <= 0:
+            print("  (bucket_size must be > 0, using 10)")
+            bucket_size = 10
+        target = prompt("Samples per bucket", 5, int)
+        if target <= 0:
+            print("  (target must be > 0, using 5)")
+            target = 5
+        burst = prompt("Burst duration (s)", 30, int)
+        if burst <= 0:
+            print("  (burst must be > 0, using 30)")
+            burst = 30
+
+        self.bpm_range = (min_bpm, max_bpm)
+        self.bucket_size = bucket_size
+        self.target_per_bucket = target
+        self.burst_duration_s = burst
+        self.expected = expected_digits_for_range(min_bpm, max_bpm)
+        self.samples = []
+
     def _stage3_crucible(self):
         """
         Auto-Training Crucible: OCR and magic_pixels must reach 100% agreement

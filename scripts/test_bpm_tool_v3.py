@@ -279,3 +279,37 @@ class TestGatesPass:
         # " " at P0 specifically
         add(" 2345", 0, 60.0, n=5)
         return samples
+
+
+class TestStage3Setup:
+    def _make_wizard(self):
+        w = b.BPMWizard.__new__(b.BPMWizard)
+        w.samples = [{"stale": True}]
+        w.bpm_range = None
+        w.bucket_size = None
+        w.target_per_bucket = None
+        w.burst_duration_s = None
+        w.expected = None
+        return w
+
+    def test_defaults_on_empty_input(self, monkeypatch, capsys):
+        w = self._make_wizard()
+        inputs = iter(["", "", "", "", ""])
+        monkeypatch.setattr("builtins.input", lambda *a, **k: next(inputs))
+        w._stage3_setup()
+        assert w.bpm_range == (60.0, 200.0)
+        assert w.bucket_size == 10
+        assert w.target_per_bucket == 5
+        assert w.burst_duration_s == 30
+        assert w.samples == []  # reset
+        assert 0 in w.expected
+
+    def test_custom_values(self, monkeypatch):
+        w = self._make_wizard()
+        inputs = iter(["120", "150", "5", "3", "10"])
+        monkeypatch.setattr("builtins.input", lambda *a, **k: next(inputs))
+        w._stage3_setup()
+        assert w.bpm_range == (120.0, 150.0)
+        assert w.bucket_size == 5
+        assert w.target_per_bucket == 3
+        assert w.burst_duration_s == 10
