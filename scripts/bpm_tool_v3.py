@@ -255,6 +255,23 @@ def expected_digits_for_range(min_bpm, max_bpm):
     return expected
 
 
+ANSI_RED = "\x1b[31m"
+ANSI_YELLOW = "\x1b[33m"
+ANSI_GREEN = "\x1b[32m"
+ANSI_RESET = "\x1b[0m"
+
+
+def colorize(text, ratio):
+    """Wrap text in an ANSI color based on a 0..inf coverage ratio."""
+    if ratio >= 1.0:
+        color = ANSI_GREEN
+    elif ratio >= 0.5:
+        color = ANSI_YELLOW
+    else:
+        color = ANSI_RED
+    return f"{color}{text}{ANSI_RESET}"
+
+
 def cls():
     os.system("cls" if os.name == "nt" else "clear")
 

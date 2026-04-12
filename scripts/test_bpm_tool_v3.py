@@ -114,3 +114,28 @@ class TestExpectedDigitsForRange:
         assert exp[2] == {"0"}
         assert exp[3] == set("0123456789")
         assert exp[4] == set("0123456789")
+
+
+class TestColorize:
+    def test_green_at_full_ratio(self):
+        out = b.colorize("x", 1.0)
+        assert "\x1b[32m" in out  # green
+        assert "\x1b[0m" in out  # reset
+        assert "x" in out
+
+    def test_green_above_full(self):
+        out = b.colorize("x", 1.5)
+        assert "\x1b[32m" in out
+
+    def test_yellow_half(self):
+        out = b.colorize("x", 0.6)
+        assert "\x1b[33m" in out  # yellow
+        assert "\x1b[0m" in out
+
+    def test_red_low(self):
+        out = b.colorize("x", 0.1)
+        assert "\x1b[31m" in out  # red
+
+    def test_red_zero(self):
+        out = b.colorize("x", 0.0)
+        assert "\x1b[31m" in out
