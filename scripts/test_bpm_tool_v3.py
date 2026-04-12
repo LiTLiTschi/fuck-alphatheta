@@ -313,3 +313,82 @@ class TestStage3Setup:
         assert w.bucket_size == 5
         assert w.target_per_bucket == 3
         assert w.burst_duration_s == 10
+
+
+class TestStage3Burst:
+    def _make_wizard_with_state(self):
+        w = b.BPMWizard.__new__(b.BPMWizard)
+        w.sct = None
+        w.threshold = 150
+        w.bpm_range = (60.0, 200.0)
+        w.bucket_size = 10
+        w.target_per_bucket = 5
+        w.burst_duration_s = 30
+        w.expected = b.expected_digits_for_range(60.0, 200.0)
+        w.samples = []
+        return w
+
+    def _synthetic_frame(self):
+        # A dummy binary frame — isolate_digits will produce 5 zero spans which
+        # slice_digit resizes to a 30x20 zero grid. That's fine for the test.
+        f = np.zeros((40, 200), dtype=np.uint8)
+        # draw some arbitrary white rectangles so isolate_digits finds spans
+        for i, x in enumerate([10, 50, 90, 130, 170]):
+            f[5:35, x:x+20] = 255
+        return f
+
+    def test_process_frame_with_valid_ocr_appends_sample(self, monkeypatch):
+        w = self._make_wizard_with_state()
+        monkeypatch.setattr(b, "ocr_frame", lambda f: "128.45")
+        f = self._synthetic_frame()
+        w._process_frame(f)
+        assert len(w.samples) == 1
+        s = w.samples[0]
+        assert s["label"] == "12845"
+        assert s["bpm"] == 128.45
+        assert "bucket" in s
+        assert len(s["grids"]) == 5
+
+    def test_process_frame_with_invalid_ocr_skips(self, monkeypatch):
+        w = self._make_wizard_with_state()
+        monkeypatch.setattr(b, "ocr_frame", lambda f: "garbage")
+        f = self._synthetic_frame()
+        w._process_frame(f)
+        assert w.samples == []
+
+    def test_process_frame_with_empty_ocr_skips(self, monkeypatch):
+        w = self._make_wizard_with_state()
+        monkeypatch.setattr(b, "ocr_frame", lambda f: "")
+        f = self._synthetic_frame()
+        w._process_frame(f)
+        assert w.samples == []
+
+    def test_burst_dedup_short_circuits_ocr(self, monkeypatch):
+        """Verify the burst loop skips OCR on unchanged frames."""
+        w = self._make_wizard_with_state()
+        w.bounds = [0, 0, 100, 40]
+
+        # Return the same synthetic frame every capture.
+        constant_frame = self._synthetic_frame()
+        monkeypatch.setattr(
+            b, "capture_region",
+            lambda *a, **k: np.stack([constant_frame] * 4, axis=-1),
+        )
+        monkeypatch.setattr(b, "binarize", lambda img, t: constant_frame)
+
+        ocr_call_count = {"n": 0}
+
+        def fake_ocr(f):
+            ocr_call_count["n"] += 1
+            return "128.45"
+
+        monkeypatch.setattr(b, "ocr_frame", fake_ocr)
+
+        # Run a very short burst
+        w._stage3_burst(duration_s=0.2)
+
+        # Across hundreds of iterations, OCR should run at most once
+        # (the very first non-duplicate frame).
+        assert ocr_call_count["n"] <= 1, (
+            f"dedup failed: {ocr_call_count['n']} OCR calls on identical frames"
+        )

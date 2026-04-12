@@ -654,6 +654,66 @@ class BPMWizard:
         self.expected = expected_digits_for_range(min_bpm, max_bpm)
         self.samples = []
 
+    def _process_frame(self, f_bin):
+        """
+        OCR-label a single binary frame and append a sample. Called by the
+        burst loop. Silent — no prints. Returns True if a sample was added.
+        """
+        ocr_raw = ocr_frame(f_bin)
+        label = parse_ocr_bpm(ocr_raw)
+        if label is None:
+            return False
+        try:
+            bpm_val = float(label[:3].replace(" ", "") + "." + label[3:])
+        except ValueError:
+            return False
+        min_bpm, _ = self.bpm_range
+        spans = isolate_digits(f_bin, num_digits=5)
+        grids = [slice_digit(f_bin, xs, xe) for xs, xe in spans]
+        self.samples.append({
+            "label": label,
+            "bpm": bpm_val,
+            "bucket": bucket_of(bpm_val, min_bpm, self.bucket_size),
+            "grids": grids,
+        })
+        return True
+
+    def _stage3_burst(self, duration_s):
+        """
+        Silent tight capture->hash->OCR->store loop for `duration_s` seconds.
+        Returns the number of new samples added this burst.
+
+        NO PRINTS inside the loop. Prints one 'Sweeping...' line before and
+        a telemetry line after (iters / dedup hits / OCR calls / new samples).
+        Telemetry exposes whether frame dedup is actually saving OCR work —
+        if dedup_hits is near zero while iters is high, the hash-based dedup
+        is being defeated by pixel jitter and the speed gain is not real.
+        """
+        print(f"\n  Sweeping for {duration_s}s... (move the tempo fader)")
+        start_count = len(self.samples)
+        t_end = time.time() + duration_s
+        last_hash = None
+        iters = 0
+        dedup_hits = 0
+        ocr_calls = 0
+        while time.time() < t_end:
+            iters += 1
+            raw = capture_region(self.sct, *self.bounds)
+            f_bin = binarize(raw, self.threshold)
+            h = frame_hash(f_bin)
+            if h == last_hash:
+                dedup_hits += 1
+                continue
+            last_hash = h
+            ocr_calls += 1
+            self._process_frame(f_bin)
+        added = len(self.samples) - start_count
+        print(
+            f"  ...burst complete: iters={iters} dedup_hits={dedup_hits} "
+            f"ocr_calls={ocr_calls} new_samples={added}"
+        )
+        return added
+
     def _stage3_crucible(self):
         """
         Auto-Training Crucible: OCR and magic_pixels must reach 100% agreement
