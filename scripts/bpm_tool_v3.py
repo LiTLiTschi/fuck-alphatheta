@@ -41,6 +41,11 @@ def binarize(img_bgra, thresh):
     return b
 
 
+def frame_hash(f_bin):
+    """Cheap content hash over a binary frame. Identical pixels -> identical hash."""
+    return hash(f_bin.tobytes())
+
+
 def isolate_digits(f_bin, num_digits=5):
     """
     Dynamic column isolation via vertical-axis projection.

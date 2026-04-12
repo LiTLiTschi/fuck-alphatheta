@@ -38,3 +38,20 @@ class TestParseOcrBpm:
 
     def test_multiple_dots_returns_none(self):
         assert b.parse_ocr_bpm("12.3.4") is None
+
+
+class TestFrameHash:
+    def test_identical_frames_same_hash(self):
+        f1 = np.zeros((10, 10), dtype=np.uint8)
+        f2 = np.zeros((10, 10), dtype=np.uint8)
+        assert b.frame_hash(f1) == b.frame_hash(f2)
+
+    def test_different_frames_different_hash(self):
+        f1 = np.zeros((10, 10), dtype=np.uint8)
+        f2 = np.zeros((10, 10), dtype=np.uint8)
+        f2[5, 5] = 255
+        assert b.frame_hash(f1) != b.frame_hash(f2)
+
+    def test_returns_int(self):
+        f = np.zeros((10, 10), dtype=np.uint8)
+        assert isinstance(b.frame_hash(f), int)
