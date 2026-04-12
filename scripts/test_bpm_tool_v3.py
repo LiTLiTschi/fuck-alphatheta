@@ -215,3 +215,67 @@ class TestRenderCoverageReport:
         )
         # The unreachable marker character should appear somewhere
         assert "\u00b7" in out
+
+
+class TestGatesPass:
+    def _make_wizard(self):
+        # Don't go through __init__ (which creates mss.mss); build a bare object
+        w = b.BPMWizard.__new__(b.BPMWizard)
+        w.bpm_range = (60.0, 200.0)
+        w.bucket_size = 10
+        w.target_per_bucket = 5
+        w.expected = b.expected_digits_for_range(60.0, 200.0)
+        w.samples = []
+        return w
+
+    def test_empty_samples_fails(self):
+        w = self._make_wizard()
+        passed, missing = w._gates_pass(agreement=1.0)
+        assert not passed
+        assert missing  # some gate is unmet
+
+    def test_low_agreement_fails(self):
+        w = self._make_wizard()
+        # Stuff enough samples to satisfy coverage gates (synthetic)
+        w.samples = self._enough_samples()
+        passed, missing = w._gates_pass(agreement=0.5)
+        assert not passed
+        assert any("agreement" in m.lower() for m in missing)
+
+    def test_all_gates_pass(self):
+        w = self._make_wizard()
+        w.samples = self._enough_samples()
+        passed, missing = w._gates_pass(agreement=1.0)
+        assert passed, f"gates should pass, missing: {missing}"
+
+    def _enough_samples(self):
+        """Construct a sample list that saturates BPM buckets AND digit cells.
+        Uses hardcoded labels (not parse_ocr_bpm) so the test is insensitive
+        to parser changes.
+        """
+        samples = []
+        zero_grids = [np.zeros((30, 20), dtype=np.uint8) for _ in range(5)]
+
+        def add(label, bucket, bpm, n=1):
+            for _ in range(n):
+                samples.append({
+                    "label": label, "bucket": bucket, "bpm": bpm,
+                    "grids": [g.copy() for g in zero_grids],
+                })
+
+        # Saturate each BPM bucket (14 buckets for 60-200 step 10).
+        # Fixed label for each bucket — contents don't affect gate 1.
+        for bucket_i in range(14):
+            lo = 60 + bucket_i * 10
+            add("12345", bucket_i, float(lo), n=5)
+
+        # Saturate every (position, digit) cell, including " " at P0.
+        for p in range(5):
+            for d in "0123456789":
+                lab = list("12345")
+                lab[p] = d
+                add("".join(lab), 0, 123.45, n=5)
+
+        # " " at P0 specifically
+        add(" 2345", 0, 60.0, n=5)
+        return samples

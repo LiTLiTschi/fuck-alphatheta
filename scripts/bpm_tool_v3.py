@@ -476,6 +476,51 @@ class BPMWizard:
         raw = capture_region(self.sct, *self.bounds)
         return binarize(raw, self.threshold)
 
+    def _gates_pass(self, agreement):
+        """
+        Evaluate all three completion gates. Returns (passed, missing_list).
+        missing_list is a list of human-readable strings describing unmet gates.
+        """
+        missing = []
+
+        # Gate 1: every BPM bucket has >= target samples
+        min_bpm, max_bpm = self.bpm_range
+        num_buckets = max(1, int(np.ceil((max_bpm - min_bpm) / self.bucket_size)))
+        bucket_counts = [0] * num_buckets
+        for s in self.samples:
+            idx = s["bucket"]
+            if 0 <= idx < num_buckets:
+                bucket_counts[idx] += 1
+        for i, c in enumerate(bucket_counts):
+            if c < self.target_per_bucket:
+                lo = min_bpm + i * self.bucket_size
+                missing.append(
+                    f"BPM bucket {int(lo)}+ has {c}/{self.target_per_bucket} samples"
+                )
+
+        # Gate 2: every expected (position, digit) cell has >= target samples
+        per_cell = {}
+        for s in self.samples:
+            label = s["label"]
+            for p in range(5):
+                ch = label[p]
+                per_cell[(p, ch)] = per_cell.get((p, ch), 0) + 1
+        for p in range(5):
+            for d in self.expected[p]:
+                count = per_cell.get((p, d), 0)
+                if count < self.target_per_bucket:
+                    missing.append(
+                        f"P{p} digit '{d}' has {count}/{self.target_per_bucket} samples"
+                    )
+
+        # Gate 3: agreement >= 99%
+        if agreement < 0.99:
+            missing.append(
+                f"Engine-OCR agreement {int(agreement*100)}% < 99%"
+            )
+
+        return (len(missing) == 0, missing)
+
     def run(self, output_file):
         """Run the full 4-stage calibration wizard."""
         while True:
