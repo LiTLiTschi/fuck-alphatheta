@@ -7,3 +7,34 @@ import bpm_tool_v3 as b
 
 def test_module_imports():
     assert b is not None
+
+
+class TestParseOcrBpm:
+    def test_standard_three_digit(self):
+        assert b.parse_ocr_bpm("128.45") == "12845"
+
+    def test_two_digit_bpm_with_dot(self):
+        assert b.parse_ocr_bpm("99.50") == " 9950"
+
+    def test_single_decimal_digit(self):
+        # "128.0" -> int "128", dec "0" padded to "00"
+        assert b.parse_ocr_bpm("128.0") == "12800"
+
+    def test_no_dot_returns_none(self):
+        # Without a dot we cannot tell integer from decimal digits, so we reject.
+        assert b.parse_ocr_bpm("12045") is None
+
+    def test_no_dot_short_returns_none(self):
+        assert b.parse_ocr_bpm("120") is None
+
+    def test_empty_returns_none(self):
+        assert b.parse_ocr_bpm("") is None
+
+    def test_garbage_returns_none(self):
+        assert b.parse_ocr_bpm("abc.de") is None
+
+    def test_whitespace_around(self):
+        assert b.parse_ocr_bpm("  128.45  ") == "12845"
+
+    def test_multiple_dots_returns_none(self):
+        assert b.parse_ocr_bpm("12.3.4") is None
