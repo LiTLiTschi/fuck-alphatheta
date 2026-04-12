@@ -470,6 +470,13 @@ class BPMWizard:
         self.bounds = None  # [x, y, w, h]
         # pattern_history[pos][char] = list of (GRID_H, GRID_W) 0/1 arrays
         self.patterns = {str(i): {} for i in range(5)}
+        # Stage 3 (training speed redesign) state — populated by _stage3_setup
+        self.bpm_range = (60.0, 200.0)
+        self.bucket_size = 10
+        self.target_per_bucket = 5
+        self.burst_duration_s = 30
+        self.expected = {}
+        self.samples = []
 
     def capture_bin(self):
         """Capture the bounded region and binarize."""
