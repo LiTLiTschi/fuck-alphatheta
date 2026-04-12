@@ -392,3 +392,39 @@ class TestStage3Burst:
         assert ocr_call_count["n"] <= 1, (
             f"dedup failed: {ocr_call_count['n']} OCR calls on identical frames"
         )
+
+
+class TestComputeAgreement:
+    def _make_wizard(self):
+        w = b.BPMWizard.__new__(b.BPMWizard)
+        w.samples = []
+        return w
+
+    def test_empty_samples_returns_zero(self):
+        w = self._make_wizard()
+        assert w._compute_agreement({}) == 0.0
+
+    def test_perfect_agreement(self):
+        w = self._make_wizard()
+        # Build a non-trivial grid (half white, half black) so build_magic_pixels
+        # exercises both the ON (avg > 0.70) and OFF (avg < 0.30) branches.
+        grid = np.zeros((30, 20), dtype=np.uint8)
+        grid[:15, :] = 255  # top half white, bottom half black
+        w.samples = [
+            {"label": "12345",
+             "grids": [grid.copy() for _ in range(5)],
+             "bpm": 123.45, "bucket": 0},
+            {"label": "12345",
+             "grids": [grid.copy() for _ in range(5)],
+             "bpm": 123.45, "bucket": 0},
+        ]
+        # Build real magic_pixels from the samples themselves — the engine
+        # should match them back perfectly.
+        magic = {}
+        for p in range(5):
+            char_samples = {w.samples[0]["label"][p]: [
+                (s["grids"][p] // 255).astype(np.uint8).tolist()
+                for s in w.samples
+            ]}
+            magic[str(p)] = b.build_magic_pixels(char_samples)
+        assert w._compute_agreement(magic) == 1.0

@@ -714,6 +714,78 @@ class BPMWizard:
         )
         return added
 
+    def _compute_agreement(self, magic_pixels):
+        """
+        Run the engine over every stored sample and compare against OCR labels.
+        Returns agreement ratio in [0.0, 1.0]. Empty samples -> 0.0.
+        """
+        if not self.samples:
+            return 0.0
+        total_positions = 0
+        matching_positions = 0
+        for s in self.samples:
+            label = s["label"]
+            for p in range(5):
+                pos_magic = magic_pixels.get(str(p), {})
+                if not pos_magic:
+                    continue
+                total_positions += 1
+                predicted, _ = match_digit(s["grids"][p], pos_magic)
+                if predicted == label[p]:
+                    matching_positions += 1
+        return matching_positions / total_positions if total_positions else 0.0
+
+    def _stage3_report(self, burst_num, elapsed_s):
+        """
+        Rebuild magic_pixels, compute agreement, print the coverage report,
+        wait for a keypress. Returns one of: "next", "finish", "abort".
+        """
+        # Rebuild per-position pattern history from stored samples
+        pattern_history = {str(p): {} for p in range(5)}
+        for s in self.samples:
+            for p in range(5):
+                ch = s["label"][p]
+                if ch not in pattern_history[str(p)]:
+                    pattern_history[str(p)][ch] = []
+                grid_01 = (s["grids"][p] // 255).astype(np.uint8)
+                pattern_history[str(p)][ch].append(grid_01.tolist())
+
+        magic_pixels = {
+            str(p): build_magic_pixels(pattern_history[str(p)]) for p in range(5)
+        }
+        agreement = self._compute_agreement(magic_pixels)
+
+        report = render_coverage_report(
+            samples=self.samples,
+            expected=self.expected,
+            min_bpm=self.bpm_range[0],
+            max_bpm=self.bpm_range[1],
+            bucket_size=self.bucket_size,
+            target=self.target_per_bucket,
+            agreement=agreement,
+            elapsed_s=elapsed_s,
+            burst_num=burst_num,
+        )
+        cls()
+        print(report)
+
+        # stash for the caller
+        self._last_magic_pixels = magic_pixels
+        self._last_agreement = agreement
+
+        # Wait for keypress
+        while True:
+            if key_pressed(0x20):  # SPACE
+                time.sleep(0.3)
+                return "next"
+            if key_pressed(0x0D):  # ENTER
+                time.sleep(0.3)
+                return "finish"
+            if key_pressed(0x09):  # TAB
+                time.sleep(0.3)
+                return "abort"
+            time.sleep(0.05)
+
     def _stage3_crucible(self):
         """
         Auto-Training Crucible: OCR and magic_pixels must reach 100% agreement
